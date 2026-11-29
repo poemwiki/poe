@@ -14,7 +14,7 @@
 
 ### `relatable` 表（`App\Models\Relatable`）
 - `relation = translator_is`，`start_type = App\Models\Poem`，`end_type` 可为 `App\Models\Author` 或 `App\Models\Entry`。
-- `RELATION_RULES['translator_is']`（定义在 `App\Models\Relatable` 静态常量中）将译者数量上限标记为 6，目前尚无运行时校验逻辑；`properties` 字段暂未使用，可作为未来保存排序信息的地方。
+- `RELATION_RULES['translator_is']`（定义在 `App\Models\Relatable` 静态常量中）将译者数量上限标记为 6，目前尚无运行时校验逻辑。历史回填通过 `properties.order` 保存顺序。
 - `relatedTranslators()` / `Relatable::translatorIs()` 负责查询；`Author::poemsAsTranslator()` 通过同一表反查译者参与的译作。
 
 ### `entry` 表（`App\Models\Entry`）
@@ -71,6 +71,19 @@
   - `original_poem` 字段及翻译树节点也会携带译者字符串，供客户端构建“原作→译作”链路。
 - 作者详情页会把作为译者的作品单独列出，之前加载的 `cached_translators` 让 Blade 视图可以直接渲染译者信息。
 - 搜索 MeiliSearch 索引中把 `relatedTranslators` 配置成 `filterableAttributes`（`config/scout.php`），未来可以考虑在重构时显式同步译者 ID/名称到搜索文档。
+
+## 历史译者署名回填（r88）
+
+数据迁移文件为 `database/migrations/2026_07_11_migrate_poem_translator_id.php`。它只处理尚未软删除、且没有任何诗歌译者关系的诗歌。既有关系优先，原有署名字段保留供仍在线的旧站使用。
+
+- 有效的旧 `translator_id` 直接关联到作者条目。没有有效作者 ID 时，纯文字生成普通条目，保留原字串，不按逗号、顿号等符号拆分，也不根据姓名推断作者。
+- 遗留 JSON 数组中的数字关联作者条目，字符串生成普通条目，按数组顺序建立关系。只有 Wikidata ID 时，仅在它唯一对应一个有效作者时建立关系。无有效署名可恢复时，迁移失败并回滚该次写入。
+- 回填关系的 `properties.migration` 记录迁移文件名，`properties.order` 记录署名顺序。数据库事务覆盖回填写入。执行期间避免同时编辑译者署名，尤其是旧站分多条语句更新关系的路径。
+- 回退需按迁移标记核对关系及其后续编辑，再定向修复数据。由于新旧应用可能已经读取或更新这些关系，Laravel 的 `down()` 不执行自动删除。
+
+在共享测试库逐条核对了目标 ID、署名原文及顺序，并确认回填覆盖全部候选诗歌。旧署名字段、既有关系和普通条目通过迁移前后核对。重跑验证了幂等性，隔离 MySQL 的故障演练验证了事务回滚。详细核对记录保存在本地私有运维记录中。
+
+新站停止使用旧字段后，旧站的作者页和部分署名视图仍可能读取旧作者 ID。若新旧站需要继续并行编辑，旧站这些入口也需要切换到译者关系。
 
 ## 重构要点（Next.js + Prisma + tRPC）
 - Legacy 字段：重构时可直接抛弃 `poem.translator_id`、`translator_wikidata_id`、`poem.translator` 等兼容字段，前提是上线前通过迁移脚本补齐 `relatable` 记录。
