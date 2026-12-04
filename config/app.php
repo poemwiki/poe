@@ -53,6 +53,8 @@ $config = [
 
     'url' => env('APP_URL', 'http://localhost'),
     'canonical_domain' => env('APP_CANONICAL_DOMAIN', 'poemwiki.org'),
+    'public_id_sparse' => env('FAKEID_SPARSE'),
+    'public_id_key' => env('FAKEID_KEY'),
 
     'asset_url' => env('ASSET_URL', null),
 

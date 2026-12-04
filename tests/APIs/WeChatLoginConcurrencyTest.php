@@ -16,12 +16,20 @@ use Symfony\Component\Process\Process;
 use Tests\TestCase;
 
 class WeChatLoginConcurrencyTest extends TestCase {
+    private const FAKE_ID_SPARSE = '1300';
+    private const FAKE_ID_KEY    = '1700';
+
     private string $openId;
     private string $unionId;
     private array $createdUserIds = [];
 
     protected function setUp(): void {
         parent::setUp();
+
+        config([
+            'app.public_id_sparse' => self::FAKE_ID_SPARSE,
+            'app.public_id_key'    => self::FAKE_ID_KEY,
+        ]);
 
         $suffix        = bin2hex(random_bytes(8));
         $this->openId  = 'race-openid-' . $suffix;
@@ -59,6 +67,8 @@ class WeChatLoginConcurrencyTest extends TestCase {
             ], base_path(), [
                 'APP_ENV'          => 'testing',
                 'ENVIRONMENT_FILE' => '.env.testing',
+                'FAKEID_SPARSE'    => self::FAKE_ID_SPARSE,
+                'FAKEID_KEY'       => self::FAKE_ID_KEY,
             ]);
             $process->setTimeout(20);
             $process->start();
@@ -108,6 +118,8 @@ class WeChatLoginConcurrencyTest extends TestCase {
             ], base_path(), [
                 'APP_ENV'          => 'testing',
                 'ENVIRONMENT_FILE' => '.env.testing',
+                'FAKEID_SPARSE'    => self::FAKE_ID_SPARSE,
+                'FAKEID_KEY'       => self::FAKE_ID_KEY,
             ]);
             $process->setTimeout(20);
             $process->start();
@@ -165,14 +177,24 @@ class WeChatLoginConcurrencyTest extends TestCase {
     }
 
     /** @test */
-    public function login_restores_the_connection_isolation_level_after_success(): void {
+    public function mini_program_registration_assigns_a_poemwiki_handle_and_restores_connection_isolation(): void {
         Event::fake([Registered::class]);
         DB::statement('SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED');
 
         $response = $this->miniProgramController()->login($this->miniProgramRequest());
 
         $this->assertNotEmpty($response['data']['access_token']);
+        $userId  = $response['data']['data']['id'];
+        $encoded = (string) (($userId * (int) self::FAKE_ID_SPARSE) ^ (int) self::FAKE_ID_KEY);
+        $this->assertSame('u-' . base_convert($encoded, 10, 36), User::findOrFail($userId)->handle);
         $this->assertSame('READ-COMMITTED', $this->sessionTransactionIsolation());
+        Event::assertDispatchedTimes(Registered::class, 1);
+
+        User::whereKey($userId)->update(['handle' => 'test' . bin2hex(random_bytes(3))]);
+        $handle = User::findOrFail($userId)->handle;
+        $login  = $this->miniProgramController()->login($this->miniProgramRequest());
+        $this->assertEquals($userId, $login['data']['data']['id']);
+        $this->assertSame($handle, User::findOrFail($userId)->handle);
         Event::assertDispatchedTimes(Registered::class, 1);
     }
 
