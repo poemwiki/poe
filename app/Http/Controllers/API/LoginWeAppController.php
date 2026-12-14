@@ -138,7 +138,8 @@ class LoginWeAppController extends Controller {
             // 1. unionid 已在任意微信渠道绑定时，复用对应用户。
             // 2. unionid 没有有效绑定时，创建新用户。
             // 随后为当前小程序渠道创建有效绑定。
-            $user = $unionUserIDs->isNotEmpty()
+            $isNewUser = $unionUserIDs->isEmpty();
+            $user      = !$isNewUser
                 ? User::findOrFail($unionUserIDs->first())
                 : User::create([
                     'name'        => $nickName . '[from-weapp]',
@@ -164,9 +165,13 @@ class LoginWeAppController extends Controller {
                 'weapp_session_key' => $weixinSessionKey
             ]);
 
+            if ($isNewUser) {
+                $this->assignAutomaticHandle($user);
+            }
+
             return [
                 'userBind'       => $userBind,
-                'registeredUser' => $unionUserIDs->isEmpty() ? $user : null,
+                'registeredUser' => $isNewUser ? $user : null,
             ];
         };
 
@@ -200,6 +205,19 @@ class LoginWeAppController extends Controller {
             'expires_in'   => $createToken->token->expires_at,
             'data'         => UserAPIController::appendMiscInfo($userBind->user),
         ]);
+    }
+
+    private function assignAutomaticHandle(User $user): void {
+        $sparse = (string) config('app.public_id_sparse');
+        $key    = (string) config('app.public_id_key');
+        if (!preg_match('/^[1-9][0-9]*$/D', $sparse) || !preg_match('/^[1-9][0-9]*$/D', $key)) {
+            throw new RuntimeException('Automatic PoemWiki handles require the new site public ID settings.');
+        }
+
+        // Match the new site's base-36 handle, using the assigned database ID.
+        $encoded      = gmp_xor(gmp_mul((string) $user->getKey(), $sparse), $key);
+        $user->handle = 'u-' . gmp_strval($encoded, 36);
+        $user->save();
     }
 
     public function decrypt(Request $request) {
