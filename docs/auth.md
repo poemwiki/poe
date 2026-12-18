@@ -17,7 +17,7 @@
 **入口路由（Web）**
 ```
 // routes/web.php（节选）
-Auth::routes(['verify' => true]);
+Auth::routes(['register' => false, 'verify' => true]);
 
 if (User::isWechat()) {
     // 此处使用 Route::any, 因为微信服务端认证的时候是 GET, 接收用户消息时是 POST

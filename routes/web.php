@@ -3,6 +3,7 @@
 use App\Http\Controllers;
 use App\Models\Poem;
 use App\User;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
 
@@ -21,7 +22,16 @@ Route::get('/', function () {
     return view('welcome');
 });
 
-Auth::routes(['verify' => true]);
+Auth::routes(['register' => false, 'verify' => true]);
+
+$redirectLegacyRegistration = static function (Request $request) {
+    // Laravel can route a POST with a method override as GET or HEAD.
+    abort_if($request->getRealMethod() === 'POST', 405, '', ['Allow' => 'GET, HEAD']);
+
+    return redirect()->away('https://poemwiki.com/');
+};
+Route::get('/register', $redirectLegacyRegistration)->name('register');
+Route::get('/index.php/register', $redirectLegacyRegistration);
 
 Route::get('/logout', 'Auth\LoginController@logout');
 
