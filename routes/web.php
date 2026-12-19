@@ -2,7 +2,7 @@
 
 use App\Http\Controllers;
 use App\Models\Poem;
-use App\User;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
 
@@ -21,7 +21,19 @@ Route::get('/', function () {
     return view('welcome');
 });
 
-Auth::routes(['verify' => true]);
+Auth::routes(['login' => false, 'register' => false, 'verify' => true]);
+
+$redirectAuthPage = static function (Request $request) {
+    // Laravel can route a POST with a method override as GET or HEAD.
+    abort_if($request->getRealMethod() === 'POST', 405, '', ['Allow' => 'GET, HEAD']);
+
+    return redirect()->away('https://poemwiki.com/');
+};
+Route::get('/login', $redirectAuthPage)->name('login');
+Route::get('/index.php/login', $redirectAuthPage);
+Route::get('/union-login', $redirectAuthPage)->name('union-login');
+Route::get('/register', $redirectAuthPage)->name('register');
+Route::get('/index.php/register', $redirectAuthPage);
 
 Route::get('/logout', 'Auth\LoginController@logout');
 
@@ -59,33 +71,6 @@ Route::prefix('author')->name('author/')->group(static function () {
     Route::get('/{fakeId}', 'AuthorController@show')->name('show');
     Route::post('/{avatar}', 'AuthorController@avatar')->name('avatar');
 });
-
-// Route::get('/login-wechat', function () {
-//    $user = session('wechat.oauth_user.default'); // 拿到授权用户资料
-//    if(request()->input('code'))
-//        dd($user);
-//    return $user;
-// })->name('login-wechat')->middleware(['web', 'wechat.oauth:default,snsapi_userinfo']);
-
-if (User::isWechat()) {
-    // 此处使用 Route::any, 因为微信服务端认证的时候是 GET, 接收用户消息时是 POST
-    Route::any('/login', [\App\Http\Controllers\Auth\LoginWechatController::class, 'login'])
-        ->name('login')->middleware(['web', 'wechat.oauth:default,snsapi_userinfo']);
-} elseif (User::isWeApp()) {
-    Route::any('/login', [\App\Http\Controllers\API\LoginWeAppController::class, 'login'])
-        ->name('login');
-} else {
-    Route::get('/login', [\App\Http\Controllers\Auth\LoginController::class, 'showLoginForm'])
-        ->name('login');
-}
-
-Route::get('/union-login', function () {
-    if (User::isWechat() && config('app.env') !== 'local') {
-        return redirect(route('login-wechat'));
-    }
-
-    return redirect(route('login'));
-})->name('union-login');
 
 Route::any('/q', 'QueryController@index')->name('q');
 Route::any('/q/nation/{keyword}/{id?}', 'QueryController@nation')->name('queryNation');

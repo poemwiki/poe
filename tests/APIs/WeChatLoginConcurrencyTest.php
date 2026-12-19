@@ -190,12 +190,30 @@ class WeChatLoginConcurrencyTest extends TestCase {
         $this->assertSame('READ-COMMITTED', $this->sessionTransactionIsolation());
         Event::assertDispatchedTimes(Registered::class, 1);
 
-        User::whereKey($userId)->update(['handle' => 'test' . bin2hex(random_bytes(3))]);
+        User::whereKey($userId)->update(['handle' => 'test' . bin2hex(random_bytes(3)), 'name' => '保留笔名']);
         $handle = User::findOrFail($userId)->handle;
         $login  = $this->miniProgramController()->login($this->miniProgramRequest());
         $this->assertEquals($userId, $login['data']['data']['id']);
         $this->assertSame($handle, User::findOrFail($userId)->handle);
+        $this->assertSame('保留笔名', $login['data']['data']['name']);
         Event::assertDispatchedTimes(Registered::class, 1);
+    }
+
+    /** @dataProvider miniProgramNames */
+    public function test_new_mini_program_pen_name(?string $nickname, ?string $expected): void {
+        Event::fake([Registered::class]);
+        $request = Request::create('/api/v1/user/weapp-login', 'GET', ['code' => 'verified-code', 'nickName' => $nickname]);
+        $data    = $this->miniProgramController()->login($request)['data']['data'];
+        $user    = User::findOrFail($data['id']);
+        $name    = $expected ?? '诗友' . substr($user->handle, 2);
+
+        $this->assertSame($name, $data['name']);
+        $this->assertSame($name . '[from-weapp]', $user->getRawOriginal('name'));
+        $this->assertNull($user->name_updated_at);
+    }
+
+    public static function miniProgramNames(): array {
+        return [[null, null], ['　 ', null], ["\x7F \x7F", null], ['微信用户', null], ['清溪', '清溪']];
     }
 
     /** @test */

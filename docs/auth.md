@@ -2,10 +2,15 @@
 
 `GET /api/v1/user/weapp-login` 首次创建账号时，在写入微信绑定的同一事务内分配自动 PoemWiki 号。用现有账号的微信绑定登录时沿用原号码。
 
-发布前确认共享数据库已有 `users.handle`，并使用与新站相同的 `FAKEID_SPARSE` 和 `FAKEID_KEY`。历史账号由新站的用户资料回填处理，改动会进入用户搜索同步队列。
+发布前确认共享数据库已有 `users.handle`，并使用与新站相同的 `FAKEID_SPARSE` 和 `FAKEID_KEY`。历史补号与补名分开执行。先发布小程序注册接口修复，再执行[补名 SQL](sql/backfill-pen-names.sql)，避免两步之间产生新的缺名账号。补名 SQL 保留已有的微信来源标记，不修改 `handle` 和 `name_updated_at`。笔名变更会进入用户搜索同步队列。
 
-**Web 登录（邮箱 + 密码）**
-- 目标：梳理仅“邮箱 + 密码”的 Web 登录流程；不包含 API/第三方登录，也不展开验证码细节（保留原样，供参考）。
+新用户昵称缺失、仅含空白或控制字符，或等于「微信用户」时，`u-2hnvytl` 对应的存储值为 `诗友2hnvytl[from-weapp]`。接口展示 `诗友2hnvytl`。保留有效昵称，同一账号再次登录不覆盖笔名。自动命名不占用改名次数。
+
+## 旧站网页入口
+
+`/login`、`/register`、`/index.php/login`、`/index.php/register` 和 `/union-login` 均跳转到 `https://poemwiki.com/`，不转发任何参数。旧表单 POST 返回 405。微信内置浏览器同样跳转，不在旧站新建账号。小程序和其他客户端继续使用原有 API。
+
+## 历史网页登录流程（已停用，仅供查阅）
 
 **贡献与比较页的访问权限**
 
@@ -13,25 +18,6 @@
 - 未登录的页面请求跳转至登录页，JSON 请求返回 `401`。鉴权在读取诗歌和贡献记录之前执行，`POST /compare/{ids}` 也受相同限制。
 - 诗歌页中的贡献、比较入口以及直接访问受限页的跳转均携带 `ref`，保留路径和查询参数，去掉 `/index.php` 前缀；微信登录也可返回目标页。普通浏览器同时沿用框架保存的目标地址。
 - `/p/{fakeId}` 等诗歌阅读入口继续公开。登录限制会留下登录跳转流量；需要在 Nginx 层拒绝已确认的抓取特征，才能避免这些请求进入应用。
-
-**入口路由（Web）**
-```
-// routes/web.php（节选）
-Auth::routes(['verify' => true]);
-
-if (User::isWechat()) {
-    // 此处使用 Route::any, 因为微信服务端认证的时候是 GET, 接收用户消息时是 POST
-    Route::any('/login', [\App\Http\Controllers\Auth\LoginWechatController::class, 'login'])
-        ->name('login')->middleware(['web', 'wechat.oauth:default,snsapi_userinfo']);
-} elseif (User::isWeApp()) {
-    Route::any('/login', [\App\Http\Controllers\API\LoginWeAppController::class, 'login'])
-        ->name('login');
-} else {
-    Route::get('/login', [\App\Http\Controllers\Auth\LoginController::class, 'showLoginForm'])
-        ->name('login');
-}
-```
-- 含义：普通浏览器环境命中最后一个分支，展示登录页面，走邮箱+密码的标准表单登录流程。
 
 **控制器与关键逻辑（Web 登录）**
 ```
