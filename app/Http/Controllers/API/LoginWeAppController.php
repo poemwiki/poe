@@ -15,6 +15,8 @@ use Illuminate\Support\Str;
 use RuntimeException;
 
 class LoginWeAppController extends Controller {
+    private const NAME_SUFFIX = '[from-weapp]';
+
     private \EasyWeChat\MiniProgram\Application $weApp;
 
     public function __construct() {
@@ -142,7 +144,7 @@ class LoginWeAppController extends Controller {
             $user      = !$isNewUser
                 ? User::findOrFail($unionUserIDs->first())
                 : User::create([
-                    'name'        => $nickName . '[from-weapp]',
+                    'name'        => $nickName . self::NAME_SUFFIX,
                     'email'       => $email,
                     'nickname'    => $nickName,
                     'avatar'      => $avatar,
@@ -166,7 +168,7 @@ class LoginWeAppController extends Controller {
             ]);
 
             if ($isNewUser) {
-                $this->assignAutomaticHandle($user);
+                $this->assignRegistrationDefaults($user);
             }
 
             return [
@@ -207,7 +209,7 @@ class LoginWeAppController extends Controller {
         ]);
     }
 
-    private function assignAutomaticHandle(User $user): void {
+    private function assignRegistrationDefaults(User $user): void {
         $sparse = (string) config('app.public_id_sparse');
         $key    = (string) config('app.public_id_key');
         if (!preg_match('/^[1-9][0-9]*$/D', $sparse) || !preg_match('/^[1-9][0-9]*$/D', $key)) {
@@ -216,7 +218,11 @@ class LoginWeAppController extends Controller {
 
         // Match the new site's base-36 handle, using the assigned database ID.
         $encoded      = gmp_xor(gmp_mul((string) $user->getKey(), $sparse), $key);
-        $user->handle = 'u-' . gmp_strval($encoded, 36);
+        $suffix       = gmp_strval($encoded, 36);
+        $user->handle = 'u-' . $suffix;
+        if (preg_match('/^[\s\p{Cc}]*(?:微信用户[\s\p{Cc}]*)?$/uD', $user->name)) {
+            $user->name = '诗友' . $suffix . self::NAME_SUFFIX;
+        }
         $user->save();
     }
 
